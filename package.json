@@ -1,0 +1,12 @@
+{
+  "name": "ssq-sync-server",
+  "version": "1.0.0",
+  "private": true,
+  "main": "sync-server.js",
+  "scripts": {
+    "start": "node sync-server.js"
+  },
+  "engines": {
+    "node": ">=20 <23"
+  }
+}

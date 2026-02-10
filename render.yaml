@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: ssq-sync-server
+    env: node
+    plan: free
+    buildCommand: ""
+    startCommand: "node sync-server.js"
+    envVars:
+      - key: TOKEN
+        sync: false
+      - key: BASIC_USER
+        sync: false
+      - key: BASIC_PASS
+        sync: false

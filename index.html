@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#0b6b5f" />
+  <link rel="manifest" href="manifest.json" />
+  <title>双色球机选 PWA</title>
+  <style>
+    :root {
+      --bg: #f7f2ec;
+      --card: #ffffff;
+      --text: #2a2a2a;
+      --red: #d83333;
+      --blue: #2b6ae0;
+      --accent: #0b6b5f;
+      --muted: #666;
+    }
+    body {
+      margin: 0;
+      font-family: "Noto Serif SC", "Source Han Serif SC", serif;
+      background: radial-gradient(circle at 20% 0%, #fff, var(--bg));
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+    }
+    .wrap {
+      width: min(92vw, 820px);
+      background: var(--card);
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 10px; font-size: 22px; }
+    h3 { margin: 14px 0 8px; font-size: 16px; }
+    .row { display: flex; gap: 10px; margin: 10px 0; flex-wrap: wrap; align-items: center; }
+    .row input, .row select {
+      width: 160px;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #ddd;
+    }
+    button {
+      padding: 10px 12px;
+      border: none;
+      border-radius: 12px;
+      font-size: 14px;
+      background: var(--accent);
+      color: #fff;
+    }
+    .card { padding: 12px; background: #fafafa; border-radius: 12px; }
+    .balls { display: flex; flex-wrap: wrap; gap: 8px; }
+    .ball {
+      width: 34px; height: 34px; border-radius: 50%;
+      display: grid; place-items: center; font-weight: 700; color: #fff; font-size: 14px;
+    }
+    .red { background: var(--red); }
+    .blue { background: var(--blue); }
+    .note { font-size: 12px; color: var(--muted); }
+    .list { display: grid; gap: 8px; margin-top: 8px; }
+    .line { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .stats { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+    .badge { font-size: 12px; color: #fff; background: #999; padding: 2px 6px; border-radius: 6px; }
+    canvas { width: 100%; height: 160px; display: block; touch-action: pan-y; }
+    .toggle {
+      display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted);
+    }
+    .share { background: #1a7f59; }
+    .range { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+    .range input { width: 140px; }
+    .grid { display: grid; gap: 8px; }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>双色球机选 PWA</h1>
+
+    <div class="row">
+      <input id="count" type="number" min="1" max="50" value="5" />
+      <button id="gen">生成多注</button>
+      <label class="toggle">
+        <input id="dedupe" type="checkbox" checked />
+        过滤重复注
+      </label>
+      <button id="exportTxt">导出 TXT</button>
+      <button id="exportCsv">导出 CSV</button>
+      <button id="clear">清空历史</button>
+    </div>
+
+    <div class="row">
+      <input id="filter" placeholder="搜索：01 02 + 03 或 01 02 03 04 05 06 + 07" />
+      <select id="sort">
+        <option value="time_desc">时间：新 → 旧</option>
+        <option value="time_asc">时间：旧 → 新</option>
+        <option value="blue_desc">蓝球：大 → 小</option>
+        <option value="blue_asc">蓝球：小 → 大</option>
+      </select>
+      <button id="share" class="share">分享当前号码</button>
+    </div>
+
+    <div class="note">规则：红球 6 个（1-33 不重复），蓝球 1 个（1-16）</div>
+
+    <h3>生成偏好</h3>
+    <div class="card grid">
+      <div class="range">
+        <span>冷热权重</span>
+        <input id="hotCold" type="range" min="-100" max="100" value="0" />
+        <span id="hotColdLabel">中性</span>
+      </div>
+      <div class="row">
+        <select id="oddEven">
+          <option value="balanced">奇偶：均衡</option>
+          <option value="odd">奇数偏好</option>
+          <option value="even">偶数偏好</option>
+        </select>
+        <input id="sumMin" type="number" placeholder="和值最小" />
+        <input id="sumMax" type="number" placeholder="和值最大" />
+        <input id="spanMin" type="number" placeholder="跨度最小" />
+        <input id="spanMax" type="number" placeholder="跨度最大" />
+      </div>
+      <div class="muted">冷热权重基于历史记录出现频次。负值偏冷号，正值偏热号。</div>
+    </div>
+
+    <div class="card">
+      <div class="list" id="list"></div>
+    </div>
+
+    <h3>历史统计</h3>
+    <div class="stats" id="stats"></div>
+    <div class="row">
+      <span class="badge" id="zoomLabel">缩放：100%</span>
+      <span class="badge" id="highlightLabel">高亮：无</span>
+    </div>
+    <canvas id="chartRed" width="820" height="160"></canvas>
+    <canvas id="chartBlue" width="820" height="120"></canvas>
+
+    <h3>云端同步</h3>
+    <div class="card grid">
+      <div class="row">
+        <select id="authType">
+          <option value="none">无认证</option>
+          <option value="bearer">Bearer Token</option>
+          <option value="basic">Basic 用户名/密码</option>
+        </select>
+        <input id="syncUrl" placeholder="Sync URL（GET/PUT JSON）" />
+        <input id="token" placeholder="Token（可选）" />
+      </div>
+      <div class="row">
+        <input id="username" placeholder="用户名" />
+        <input id="password" placeholder="密码" type="password" />
+        <button id="saveAccount">保存账号</button>
+        <span class="badge" id="accountStatus">未登录</span>
+      </div>
+      <div class="row">
+        <button id="upload">上传到云端</button>
+        <button id="download">从云端下载</button>
+      </div>
+      <div class="muted">需要你提供可用的 JSON 存储接口（GET 返回 JSON，PUT 保存 JSON）。</div>
+    </div>
+  </div>
+
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js');
+  }
+
+  const listEl = document.getElementById('list');
+  const statsEl = document.getElementById('stats');
+  const countEl = document.getElementById('count');
+  const dedupeEl = document.getElementById('dedupe');
+  const chartRed = document.getElementById('chartRed');
+  const chartBlue = document.getElementById('chartBlue');
+  const filterEl = document.getElementById('filter');
+  const sortEl = document.getElementById('sort');
+  const zoomLabel = document.getElementById('zoomLabel');
+  const highlightLabel = document.getElementById('highlightLabel');
+  const hotColdEl = document.getElementById('hotCold');
+  const hotColdLabel = document.getElementById('hotColdLabel');
+  const oddEvenEl = document.getElementById('oddEven');
+  const sumMinEl = document.getElementById('sumMin');
+  const sumMaxEl = document.getElementById('sumMax');
+  const spanMinEl = document.getElementById('spanMin');
+  const spanMaxEl = document.getElementById('spanMax');
+
+  const authTypeEl = document.getElementById('authType');
+  const syncUrlEl = document.getElementById('syncUrl');
+  const tokenEl = document.getElementById('token');
+  const usernameEl = document.getElementById('username');
+  const passwordEl = document.getElementById('password');
+  const accountStatusEl = document.getElementById('accountStatus');
+
+  let lastGenerated = null;
+
+  function pad(n){ return n.toString().padStart(2,'0'); }
+
+  function sampleWeightedRed(weights){
+    const pool = [];
+    for(let i=1;i<=33;i++){
+      const w = Math.max(1, Math.round(weights[i] || 1));
+      for(let k=0;k<w;k++) pool.push(i);
+    }
+    const picked = new Set();
+    while(picked.size < 6){
+      const n = pool[Math.floor(Math.random()*pool.length)];
+      picked.add(n);
+    }
+    return Array.from(picked).sort((a,b)=>a-b);
+  }
+
+  function sampleBlue(){ return Math.floor(Math.random()*16)+1; }
+
+  function genOne(weights){
+    const reds = sampleWeightedRed(weights);
+    const blue = sampleBlue();
+    return { reds, blue, ts: Date.now() };
+  }
+
+  function keyOf(item){
+    return item.reds.map(pad).join('') + '-' + pad(item.blue);
+  }
+
+  function loadHistory(){
+    return JSON.parse(localStorage.getItem('ssq_history')||'[]');
+  }
+  function saveHistory(h){
+    localStorage.setItem('ssq_history', JSON.stringify(h));
+  }
+
+  function parseFilter(str){
+    const parts = str.replace(/\s+/g,' ').trim().split('+');
+    const left = parts[0] ? parts[0].trim() : '';
+    const right = parts[1] ? parts[1].trim() : '';
+    const reds = left ? left.split(' ').map(s=>parseInt(s,10)).filter(n=>!isNaN(n)) : [];
+    const blue = right ? parseInt(right,10) : null;
+    return { reds, blue: isNaN(blue) ? null : blue };
+  }
+
+  function matchFilter(item, f){
+    for(const r of f.reds) if(!item.reds.includes(r)) return false;
+    if(f.blue && item.blue !== f.blue) return false;
+    return true;
+  }
+
+  function sortHistory(list){
+    const v = sortEl.value;
+    if(v === 'time_desc') return list.sort((a,b)=>b.ts-a.ts);
+    if(v === 'time_asc') return list.sort((a,b)=>a.ts-b.ts);
+    if(v === 'blue_desc') return list.sort((a,b)=>b.blue-a.blue);
+    if(v === 'blue_asc') return list.sort((a,b)=>a.blue-b.blue);
+    return list;
+  }
+
+  function calcStats(history){
+    const redCount = Array(34).fill(0);
+    const blueCount = Array(17).fill(0);
+    let sumTotal = 0;
+    let spanTotal = 0;
+    let oddTotal = 0;
+
+    history.forEach(item=>{
+      item.reds.forEach(r=> redCount[r]++);
+      blueCount[item.blue]++;
+      const sum = item.reds.reduce((a,b)=>a+b,0) + item.blue;
+      sumTotal += sum;
+      const span = Math.max(...item.reds) - Math.min(...item.reds);
+      spanTotal += span;
+      oddTotal += item.reds.filter(n=>n%2===1).length;
+    });
+
+    const avgSum = history.length ? (sumTotal / history.length).toFixed(1) : '0';
+    const avgSpan = history.length ? (spanTotal / history.length).toFixed(1) : '0';
+    const avgOdd = history.length ? (oddTotal / history.length).toFixed(1) : '0';
+
+    return { redCount, blueCount, avgSum, avgSpan, avgOdd };
+  }
+
+  function renderHistory(){
+    const history = loadHistory();
+    const f = parseFilter(filterEl.value);
+    const filtered = history.filter(item => matchFilter(item, f));
+    sortHistory(filtered);
+
+    listEl.innerHTML = '';
+    filtered.forEach(item => {
+      const line = document.createElement('div');
+      line.className = 'line';
+      item.reds.forEach(n => {
+        const b = document.createElement('div');
+        b.className = 'ball red'; b.textContent = pad(n);
+        line.appendChild(b);
+      });
+      const bb = document.createElement('div');
+      bb.className = 'ball blue'; bb.textContent = pad(item.blue);
+      line.appendChild(bb);
+      listEl.appendChild(line);
+    });
+
+    renderStats(history);
+  }
+
+  function renderStats(history){
+    const stats = calcStats(history);
+    const topRed = stats.redCount.map((c,i)=>({n:i,c}))
+      .filter(x=>x.n>0).sort((a,b)=>b.c-a.c).slice(0,6);
+    const topBlue = stats.blueCount.map((c,i)=>({n:i,c}))
+      .filter(x=>x.n>0).sort((a,b)=>b.c-a.c).slice(0,3);
+
+    statsEl.innerHTML = `
+      <div>总记录：${history.length} 注</div>
+      <div>红球高频：${topRed.map(x=>pad(x.n)+'('+x.c+')').join(' ') || '暂无'}</div>
+      <div>蓝球高频：${topBlue.map(x=>pad(x.n)+'('+x.c+')').join(' ') || '暂无'}</div>
+      <div>平均和值：${stats.avgSum}</div>
+      <div>平均跨度：${stats.avgSpan}</div>
+      <div>平均奇数个数：${stats.avgOdd}</div>
+    `;
+
+    chartStateRed.data = stats.redCount.slice(1);
+    chartStateBlue.data = stats.blueCount.slice(1);
+    drawBarChart(chartRed, chartStateRed, '#d83333');
+    drawBarChart(chartBlue, chartStateBlue, '#2b6ae0');
+  }
+
+  const chartStateRed = { data: [], scale: 1, highlight: -1 };
+  const chartStateBlue = { data: [], scale: 1, highlight: -1 };
+
+  function drawBarChart(canvas, state, color){
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0,0,w,h);
+
+    const data = state.data;
+    const max = Math.max(1, ...data);
+    const count = data.length;
+    const barW = (w / count) * state.scale;
+    const start = Math.max(0, Math.floor((count - (w / barW)) / 2));
+
+    ctx.fillStyle = color;
+    for(let i=0;i<count;i++){
+      const x = (i - start) * barW;
+      if(x + barW < 0 || x > w) continue;
+      const v = data[i];
+      const bh = (v / max) * (h - 20);
+      ctx.globalAlpha = (state.highlight === i+1 || state.highlight === -1) ? 1 : 0.25;
+      ctx.fillRect(x + 1, h - bh - 10, barW - 2, bh);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function bindChartInteractions(canvas, state, maxNum){
+    let lastTouchDist = null;
+
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 1.1 : 0.9;
+      state.scale = Math.min(3, Math.max(0.8, state.scale * delta));
+      zoomLabel.textContent = `缩放：${Math.round(state.scale*100)}%`;
+      drawBarChart(canvas, state, canvas === chartRed ? '#d83333' : '#2b6ae0');
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', e => {
+      if(e.touches.length === 2){
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.sqrt(dx*dx + dy*dy);
+        if(lastTouchDist){
+          const delta = dist > lastTouchDist ? 1.03 : 0.97;
+          state.scale = Math.min(3, Math.max(0.8, state.scale * delta));
+          zoomLabel.textContent = `缩放：${Math.round(state.scale*100)}%`;
+          drawBarChart(canvas, state, canvas === chartRed ? '#d83333' : '#2b6ae0');
+        }
+        lastTouchDist = dist;
+      }
+    }, { passive: true });
+
+    canvas.addEventListener('touchend', () => { lastTouchDist = null; });
+
+    canvas.addEventListener('click', e => {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const count = state.data.length;
+      const barW = (canvas.width / count) * state.scale;
+      const start = Math.max(0, Math.floor((count - (canvas.width / barW)) / 2));
+      const idx = Math.floor(x / barW) + start + 1;
+      if(idx >= 1 && idx <= maxNum){
+        state.highlight = (state.highlight === idx) ? -1 : idx;
+        highlightLabel.textContent = state.highlight === -1 ? '高亮：无' : `高亮：${pad(idx)}`;
+        drawBarChart(canvas, state, canvas === chartRed ? '#d83333' : '#2b6ae0');
+      }
+    });
+  }
+
+  function buildWeights(){
+    const history = loadHistory();
+    const { redCount } = calcStats(history);
+    const max = Math.max(1, ...redCount);
+    const weights = Array(34).fill(1);
+    const bias = Number(hotColdEl.value || 0);
+    for(let i=1;i<=33;i++){
+      const hot = redCount[i] / max;
+      const cold = 1 - hot;
+      let w = 1;
+      if(bias > 0) w += hot * (bias/20);
+      if(bias < 0) w += cold * (Math.abs(bias)/20);
+      weights[i] = Math.max(1, Math.round(w * 10));
+    }
+    return weights;
+  }
+
+  function satisfiesConstraints(item){
+    const sum = item.reds.reduce((a,b)=>a+b,0) + item.blue;
+    const span = Math.max(...item.reds) - Math.min(...item.reds);
+    const odd = item.reds.filter(n=>n%2===1).length;
+
+    const sumMin = Number(sumMinEl.value || 0);
+    const sumMax = Number(sumMaxEl.value || 9999);
+    const spanMin = Number(spanMinEl.value || 0);
+    const spanMax = Number(spanMaxEl.value || 9999);
+
+    if(sum < sumMin || sum > sumMax) return false;
+    if(span < spanMin || span > spanMax) return false;
+
+    if(oddEvenEl.value === 'odd' && odd < 4) return false;
+    if(oddEvenEl.value === 'even' && odd > 2) return false;
+
+    return true;
+  }
+
+  function exportText(history){
+    return history.map(item=>{
+      return item.reds.map(pad).join(' ') + ' + ' + pad(item.blue);
+    }).join('\n');
+  }
+  function exportCsv(history){
+    const rows = ['red1,red2,red3,red4,red5,red6,blue,ts'];
+    history.forEach(item=>{
+      rows.push([...item.reds.map(pad), pad(item.blue), item.ts].join(','));
+    });
+    return rows.join('\n');
+  }
+  function download(name, content){
+    const blob = new Blob([content], {type:'text/plain'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 500);
+  }
+
+  function updateHotColdLabel(){
+    const v = Number(hotColdEl.value || 0);
+    if(v === 0) hotColdLabel.textContent = '中性';
+    else if(v > 0) hotColdLabel.textContent = `偏热 +${v}`;
+    else hotColdLabel.textContent = `偏冷 ${v}`;
+  }
+
+  function saveAccount(){
+    const account = {
+      authType: authTypeEl.value,
+      syncUrl: syncUrlEl.value,
+      token: tokenEl.value,
+      username: usernameEl.value,
+      password: passwordEl.value
+    };
+    localStorage.setItem('ssq_account', JSON.stringify(account));
+    accountStatusEl.textContent = account.username ? `已登录：${account.username}` : '未登录';
+  }
+
+  function loadAccount(){
+    const account = JSON.parse(localStorage.getItem('ssq_account')||'{}');
+    authTypeEl.value = account.authType || 'none';
+    syncUrlEl.value = account.syncUrl || '';
+    tokenEl.value = account.token || '';
+    usernameEl.value = account.username || '';
+    passwordEl.value = account.password || '';
+    accountStatusEl.textContent = account.username ? `已登录：${account.username}` : '未登录';
+  }
+
+  async function syncUpload(){
+    const url = syncUrlEl.value.trim();
+    if(!url){ alert('请填写 Sync URL'); return; }
+    const headers = { 'Content-Type': 'application/json' };
+    if(authTypeEl.value === 'bearer' && tokenEl.value) headers.Authorization = `Bearer ${tokenEl.value}`;
+    if(authTypeEl.value === 'basic' && usernameEl.value) headers.Authorization = 'Basic ' + btoa(usernameEl.value + ':' + (passwordEl.value||''));
+
+    const payload = { history: loadHistory(), ts: Date.now() };
+    const res = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(payload) });
+    if(!res.ok) alert('上传失败'); else alert('上传成功');
+  }
+
+  async function syncDownload(){
+    const url = syncUrlEl.value.trim();
+    if(!url){ alert('请填写 Sync URL'); return; }
+    const headers = {};
+    if(authTypeEl.value === 'bearer' && tokenEl.value) headers.Authorization = `Bearer ${tokenEl.value}`;
+    if(authTypeEl.value === 'basic' && usernameEl.value) headers.Authorization = 'Basic ' + btoa(usernameEl.value + ':' + (passwordEl.value||''));
+
+    const res = await fetch(url, { method: 'GET', headers });
+    if(!res.ok){ alert('下载失败'); return; }
+    const data = await res.json();
+    if(data && Array.isArray(data.history)){
+      saveHistory(data.history);
+      renderHistory();
+      alert('下载成功');
+    } else {
+      alert('云端数据格式不正确');
+    }
+  }
+
+  document.getElementById('gen').onclick = () => {
+    const n = Math.max(1, Math.min(50, Number(countEl.value)||1));
+    const history = loadHistory();
+    const set = new Set(history.map(keyOf));
+    const weights = buildWeights();
+    let added = 0;
+    let tries = 0;
+
+    while(added < n && tries < n*50){
+      const item = genOne(weights);
+      const key = keyOf(item);
+      tries++;
+      if(dedupeEl.checked && set.has(key)) continue;
+      if(!satisfiesConstraints(item)) continue;
+      set.add(key);
+      history.push(item);
+      lastGenerated = item;
+      added++;
+    }
+
+    if(added === 0) alert('条件过于严格，未生成号码');
+
+    saveHistory(history);
+    renderHistory();
+  };
+
+  document.getElementById('clear').onclick = () => {
+    localStorage.removeItem('ssq_history');
+    renderHistory();
+  };
+
+  document.getElementById('exportTxt').onclick = () => {
+    download('ssq_history.txt', exportText(loadHistory()));
+  };
+  document.getElementById('exportCsv').onclick = () => {
+    download('ssq_history.csv', exportCsv(loadHistory()));
+  };
+
+  document.getElementById('share').onclick = async () => {
+    if(!lastGenerated){
+      alert('请先生成一注号码');
+      return;
+    }
+    const text = `双色球机选：${lastGenerated.reds.map(pad).join(' ')} + ${pad(lastGenerated.blue)}`;
+    if(navigator.share){
+      try { await navigator.share({ text }); }
+      catch { /* ignore */ }
+    } else {
+      await navigator.clipboard.writeText(text);
+      alert('已复制分享内容');
+    }
+  };
+
+  document.getElementById('saveAccount').onclick = saveAccount;
+  document.getElementById('upload').onclick = syncUpload;
+  document.getElementById('download').onclick = syncDownload;
+
+  filterEl.addEventListener('input', renderHistory);
+  sortEl.addEventListener('change', renderHistory);
+  hotColdEl.addEventListener('input', () => { updateHotColdLabel(); });
+
+  bindChartInteractions(chartRed, chartStateRed, 33);
+  bindChartInteractions(chartBlue, chartStateBlue, 16);
+
+  updateHotColdLabel();
+  loadAccount();
+  renderHistory();
+</script>
+</body>
+</html>
